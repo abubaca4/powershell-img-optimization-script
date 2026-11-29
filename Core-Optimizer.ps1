@@ -10,7 +10,8 @@ param(
     [int]$ThrottleLimit = 0,
     [switch]$AsciiTempMode,
     [switch]$VerboseOutput,
-    [switch]$InPlace
+    [switch]$InPlace,
+    [switch]$PreserveTimestamps
 )
 
 # --- 1. Localization & Formatting ---
@@ -132,6 +133,7 @@ $Results = $Files | ForEach-Object -Parallel {
     $ValArgs = $using:ValidatorArgs
     $AsciiTempMode = $using:AsciiTempMode
     $AsciiTempDir = $using:AsciiTempDir
+    $UseTimestamps = $using:PreserveTimestamps
 
     $Messages = $using:Messages
     $Lang = $using:SystemLanguage
@@ -170,6 +172,8 @@ $Results = $Files | ForEach-Object -Parallel {
 
     $StartTime = Get-Date
     $OriginalSize = $File.Length
+    $OrigLastWriteTime = $File.LastWriteTime
+    $OrigCreationTime  = $File.CreationTime
 
     $NewName = $File.Name
     if ($OutExt) { $NewName = $File.BaseName + $OutExt }
@@ -252,6 +256,14 @@ $Results = $Files | ForEach-Object -Parallel {
             } else {
                 Copy-Item -LiteralPath $BestTempFile -Destination $FinalOutputFile -Force
                 Remove-Item -LiteralPath $BestTempFile -ErrorAction SilentlyContinue
+            }
+
+            if ($UseTimestamps) {
+                $NewCreation = if ($OrigCreationTime -gt $OrigLastWriteTime) { $OrigLastWriteTime } else { $OrigCreationTime }
+                try {
+                    [System.IO.File]::SetLastWriteTime($FinalOutputFile, $OrigLastWriteTime)
+                    [System.IO.File]::SetCreationTime($FinalOutputFile, $NewCreation)
+                } catch { }
             }
 
             $Percent = [math]::Round(($BestSize / $OriginalSize) * 100, 2)

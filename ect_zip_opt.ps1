@@ -4,7 +4,8 @@ param(
     [int]$j,
     [switch]$AsciiTempMode = $true,
     [switch]$VerboseOutput,
-    [switch]$InPlace
+    [switch]$InPlace,
+    [switch]$PreserveTimestamps
 )
 
 $ScriptDir = $PSScriptRoot
@@ -20,4 +21,5 @@ $ArgsTemplate = "-9 -zip --disable-png --disable-jpg -quiet {src}"
               -ThrottleLimit $j `
               -AsciiTempMode:$AsciiTempMode `
               -VerboseOutput:$VerboseOutput `
-              -InPlace:$InPlace
+              -InPlace:$InPlace `
+              -PreserveTimestamps:$PreserveTimestamps

@@ -1,10 +1,11 @@
 param(
-    [Parameter(Mandatory=$true, Position=0)][string]$InputPath, 
-    [Parameter(Position=1)][string]$OutputPath, 
-    [int]$j, 
+    [Parameter(Mandatory=$true, Position=0)][string]$InputPath,
+    [Parameter(Position=1)][string]$OutputPath,
+    [int]$j,
     [switch]$AsciiTempMode,
     [switch]$VerboseOutput,
-    [switch]$InPlace
+    [switch]$InPlace,
+    [switch]$PreserveTimestamps
 )
 
 $ScriptDir = $PSScriptRoot
@@ -20,4 +21,5 @@ $ArgsTemplate = "--opt max --strip all --alpha --zopfli --quiet --out {dest} {sr
               -ThrottleLimit $j `
               -AsciiTempMode:$AsciiTempMode `
               -VerboseOutput:$VerboseOutput `
-              -InPlace:$InPlace
+              -InPlace:$InPlace `
+              -PreserveTimestamps:$PreserveTimestamps
