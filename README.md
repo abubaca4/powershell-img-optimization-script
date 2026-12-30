@@ -12,6 +12,7 @@ To use these scripts, you must download the required binaries and place them in 
 2. **oxipng:** [Download from GitHub](https://github.com/oxipng/oxipng/releases)
 3. **Gifsicle:** [Download from eternallybored.org](https://eternallybored.org/misc/gifsicle/)
 4. **ECT (Efficient Compression Tool):** [Download from GitHub](https://github.com/fhanau/Efficient-Compression-Tool/releases)
+5. **libwebp:** [Download cwebp](https://developers.google.com/speed/webp/download)
 
 **Required Directory Structure:**
 
@@ -27,6 +28,10 @@ To use these scripts, you must download the required binaries and place them in 
 │   │   └── gifdiff.exe
 │   ├── ect/
 │   │   └── ect.exe
+│   ├── webp/
+│   │   └── cwebp.exe
+│   ├── webp_opt_lossless.ps1
+│   ├── Test-WebPLossless.ps1
 │   ├── Preprocess-Zip.ps1
 │   ├── Validate-Zip.ps1
 │   ├── Zip-Headers.ps1
@@ -90,6 +95,7 @@ All scripts utilize parallel processing via `Core-Optimizer.ps1`.
 | **`ect_zip_opt.ps1`** | ZIP | **ZIP Archive.** Converts Unicode Path fields to UTF-8 filenames before running ECT (`-9 -zip --disable-png --disable-jpg`). Checks filenames, sizes and CRCs before accepting a smaller archive. |
 | **`ect_gzip_opt.ps1`** | GZ, GZIP, TGZ, SVGZ | **GZIP Archive.** Uses ECT (`-9 -gzip --disable-png --disable-jpg`) to optimize GZIP-compressed files. |
 | **`gif_opt_losless.ps1`** | GIF | **Lossless.** Uses `gifsicle` (O3) and verifies integrity using `gifdiff` to ensure frames remain identical. |
+| **`webp_opt_lossless.ps1`** | WebP | Recompresses static lossless WebP with `cwebp -lossless -q 100 -m 6`. Skips lossy and animated images. Use `-Exact` to preserve RGB values of fully transparent pixels. cwebp drops EXIF, ICC and XMP metadata. |
 
 ## Optional processing steps in Core-Optimizer.ps1
 
