@@ -6,12 +6,14 @@ param(
     [Parameter(Mandatory=$true)][string[]]$Extensions,
     [string]$OutputExtension,
     [string]$ValidatorPath,
-    [string]$ValidatorArgs,
+    [string]$ValidatorArgs = '{src} {dest}',
     [int]$ThrottleLimit = 0,
     [switch]$AsciiTempMode,
     [switch]$VerboseOutput,
     [switch]$InPlace,
-    [switch]$PreserveTimestamps
+    [switch]$PreserveTimestamps,
+    [string]$PreProcessorPath,
+    [string]$PreProcessorArgs = '{src}'
 )
 
 # --- 1. Localization & Formatting ---
@@ -84,6 +86,8 @@ if (-not $OutputPath) {
 }
 
 if (-not (Test-Path -LiteralPath $ToolPath)) { Write-Error "Tool not found: $ToolPath"; exit 1 }
+if ($PreProcessorPath) { $PreProcessorPath = (Resolve-Path -LiteralPath $PreProcessorPath -ErrorAction Stop).ProviderPath }
+if ($ValidatorPath) { $ValidatorPath = (Resolve-Path -LiteralPath $ValidatorPath -ErrorAction Stop).ProviderPath }
 
 # --- 3. Collecting files ---
 Write-Host (Get-Msg "Start" (Get-Date))
@@ -134,6 +138,8 @@ $Results = $Files | ForEach-Object -Parallel {
     $AsciiTempMode = $using:AsciiTempMode
     $AsciiTempDir = $using:AsciiTempDir
     $UseTimestamps = $using:PreserveTimestamps
+    $PrePath = $using:PreProcessorPath
+    $PreArgs = $using:PreProcessorArgs
 
     $Messages = $using:Messages
     $Lang = $using:SystemLanguage
@@ -170,6 +176,24 @@ $Results = $Files | ForEach-Object -Parallel {
         }
     }
 
+    function Invoke-FileHook {
+        param([string]$Path, [string]$Template, [string]$Source, [string]$Destination)
+        $ErrorActionPreference = 'Stop'
+        if ([IO.Path]::GetExtension($Path) -eq '.ps1') {
+            # Split the template before substituting paths. Never evaluate file names as code.
+            $Parameters = @(
+                foreach ($Token in [regex]::Matches($Template, '"[^"]*"|\S+')) {
+                    $Token.Value.Trim('"').Replace('{src}', $Source).Replace('{dest}', $Destination)
+                }
+            )
+            $Result = & $Path @Parameters
+            if ($Result -isnot [bool]) { throw "$Path must return one Boolean value" }
+            return $Result
+        }
+        $Arguments = $Template.Replace('{src}', ('"' + $Source + '"')).Replace('{dest}', ('"' + $Destination + '"'))
+        return (Run-ProcessSafe -Exe $Path -Arguments $Arguments) -eq 0
+    }
+
     $StartTime = Get-Date
     $OriginalSize = $File.Length
     $OrigLastWriteTime = $File.LastWriteTime
@@ -192,18 +216,23 @@ $Results = $Files | ForEach-Object -Parallel {
     $BestTempFile = $null
     $BestSize = $OriginalSize + 1
     $BestParams = ""
-    $AsciiTempInputFile = $null
+    $TempInputFile = $null
+    $TempFile = $null
+    $TempDirToUse = if ($AsciiTempDir) { $AsciiTempDir } else { [IO.Path]::GetTempPath() }
     $SourceFile = $File.FullName
 
     try {
-        if ($AsciiTempMode) {
-            $tempFileName = [System.IO.Path]::GetRandomFileName()
-            $ext = $File.Extension
-            $AsciiTempInputFile = Join-Path $AsciiTempDir ($tempFileName + $ext)
-            Copy-Item -LiteralPath $File.FullName -Destination $AsciiTempInputFile -Force
-            $SourceFile = $AsciiTempInputFile
+        if ($AsciiTempMode -or $PrePath) {
+            $TempInputFile = Join-Path $TempDirToUse ([IO.Path]::GetRandomFileName() + $File.Extension)
+            [IO.File]::Copy($File.FullName, $TempInputFile)
+            $SourceFile = $TempInputFile
+        }
+        if ($PrePath -and -not (Invoke-FileHook $PrePath $PreArgs $SourceFile)) {
+            $OutStr = "$OriginalSize`t----`t$(Get-MsgPar 'Skipped')`t`t$($File.Name)"
+            return @{ Original = $File.FullName; Success = $false; OriginalSize = $OriginalSize; OptimizedSize = $OriginalSize; OutputStr = $OutStr }
         }
 
+        $ValidationFailed = $false
         foreach ($ArgsTemplate in $ArgSets) {
             $HasDest = $ArgsTemplate.Contains("{dest}")
 
@@ -213,9 +242,8 @@ $Results = $Files | ForEach-Object -Parallel {
                 $CurrentArgs = $ArgsTemplate.Replace("{src}", "`"$SourceFile`"").Replace("{dest}", "`"$TempFile`"")
             } else {
                 $tempFileName = [System.IO.Path]::GetRandomFileName() + $File.Extension
-                $tempDirToUse = if ($AsciiTempDir) { $AsciiTempDir } else { [System.IO.Path]::GetTempPath() }
                 $TempFile = Join-Path $tempDirToUse $tempFileName
-                Copy-Item -LiteralPath $SourceFile -Destination $TempFile -Force
+                [IO.File]::Copy($SourceFile, $TempFile)
                 $CurrentArgs = $ArgsTemplate.Replace("{src}", "`"$TempFile`"")
             }
 
@@ -224,10 +252,9 @@ $Results = $Files | ForEach-Object -Parallel {
             if ($ExitCode -eq 0 -and (Test-Path -LiteralPath $TempFile) -and (Get-Item -LiteralPath $TempFile).Length -gt 0) {
                 $CurSize = (Get-Item -LiteralPath $TempFile).Length
                 $ValidationPassed = $true
-                if ($ValPath) {
-                    $vArgs = $ValArgs.Replace("{src}", "`"$SourceFile`"").Replace("{dest}", "`"$TempFile`"")
-                    $vExit = Run-ProcessSafe -Exe $ValPath -Arguments $vArgs
-                    if ($vExit -ne 0) { $ValidationPassed = $false }
+                if ($ValPath -and $CurSize -lt $BestSize) {
+                    $ValidationPassed = Invoke-FileHook $ValPath $ValArgs $SourceFile $TempFile
+                    if (-not $ValidationPassed) { $ValidationFailed = $true }
                 }
 
                 if ($ValidationPassed -and $CurSize -lt $BestSize) {
@@ -273,18 +300,22 @@ $Results = $Files | ForEach-Object -Parallel {
             return @{ Original = $File.FullName; Optimized = $FinalOutputFile; Success = $true; OriginalSize = $OriginalSize; OptimizedSize = $BestSize; OutputStr = $OutStr }
         } else {
             if ($BestTempFile) { Remove-Item -LiteralPath $BestTempFile -ErrorAction SilentlyContinue }
-            $OutStr = "$OriginalSize`t----`t$(Get-MsgPar 'NotCompressed')`t`t$($File.Name)"
+            $Status = if ($ValidationFailed) { 'ValidationFailed' } else { 'NotCompressed' }
+            $OutStr = "$OriginalSize`t----`t$(Get-MsgPar $Status)`t`t$($File.Name)"
 
             return @{ Original = $File.FullName; Success = $false; OriginalSize = $OriginalSize; OptimizedSize = $OriginalSize; OutputStr = $OutStr }
         }
     }
     catch {
         $OutStr = "$OriginalSize`t----`t$(Get-MsgPar 'ErrorProcessing')`t`t$($File.Name) ($($_.Exception.Message))"
+        foreach ($Candidate in @($TempFile, $BestTempFile)) {
+            if ($Candidate) { Remove-Item -LiteralPath $Candidate -ErrorAction SilentlyContinue }
+        }
         return @{ Original = $File.FullName; Success = $false; OriginalSize = $OriginalSize; OptimizedSize = $OriginalSize; OutputStr = $OutStr }
     }
     finally {
-        if ($AsciiTempMode -and $AsciiTempInputFile -and (Test-Path -LiteralPath $AsciiTempInputFile)) {
-            Remove-Item -LiteralPath $AsciiTempInputFile -ErrorAction SilentlyContinue
+        if ($TempInputFile) {
+            Remove-Item -LiteralPath $TempInputFile -ErrorAction SilentlyContinue
         }
     }
 
@@ -359,7 +390,8 @@ if ($ConfirmReplace -and $Results) {
         Write-Host (Get-Msg "NoFilesCompressed")
     }
 } elseif ($ImmediateReplace) {
-    Write-Host (Get-Msg "DoneInPlace")
+    if ($Saved -gt 0) { Write-Host (Get-Msg "DoneInPlace") }
+    else { Write-Host (Get-Msg "NoFilesCompressed") }
 } else {
     Write-Host (Get-Msg "DoneSaved" $OutputPath)
 }

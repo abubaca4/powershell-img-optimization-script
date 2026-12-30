@@ -27,6 +27,9 @@ To use these scripts, you must download the required binaries and place them in 
 │   │   └── gifdiff.exe
 │   ├── ect/
 │   │   └── ect.exe
+│   ├── Preprocess-Zip.ps1
+│   ├── Validate-Zip.ps1
+│   ├── Zip-Headers.ps1
 │   ├── jpg_opt.ps1
 │   ├── png_opt.ps1
 │   └── ... (other scripts)
@@ -84,12 +87,19 @@ All scripts utilize parallel processing via `Core-Optimizer.ps1`.
 | **`png_opt_slow_not_safe.ps1`** | PNG, APNG | **Ultra Aggressive.** Combines Zopfli compression with "not safe" metadata/alpha stripping. |
 | **`ect_png_strict.ps1`** | PNG, APNG | **ECT Strict Lossless.** Uses ECT (`-9 --reuse`). Keeps original PNG filter and colortype intact. Works faster than `png_opt_slow.ps1`, with compression efficiency varying depending on the file (sometimes better, sometimes worse). |
 | **`ect_png_opt.ps1`** | PNG, APNG | **ECT Full Optimization.** Uses ECT (`-9`). Allows modification of filter and colortype. Typically yields better compression ratios than `png_opt_slow.ps1`, but color type and internal structure may be altered. |
-| **`ect_zip_opt.ps1`** | ZIP | **ZIP Archive.** Uses ECT (`-9 -zip --disable-png --disable-jpg`) to optimize ZIP archives without processing internal media files. |
+| **`ect_zip_opt.ps1`** | ZIP | **ZIP Archive.** Converts Unicode Path fields to UTF-8 filenames before running ECT (`-9 -zip --disable-png --disable-jpg`). Checks filenames, sizes and CRCs before accepting a smaller archive. |
 | **`ect_gzip_opt.ps1`** | GZ, GZIP, TGZ, SVGZ | **GZIP Archive.** Uses ECT (`-9 -gzip --disable-png --disable-jpg`) to optimize GZIP-compressed files. |
 | **`gif_opt_losless.ps1`** | GIF | **Lossless.** Uses `gifsicle` (O3) and verifies integrity using `gifdiff` to ensure frames remain identical. |
 
+## Optional processing steps in Core-Optimizer.ps1
+
+* `-PreProcessorPath` runs once per file on a temporary copy before any optimizer runs. `-PreProcessorArgs` defaults to `{src}`. A failed check skips that file. All argument sets use the prepared copy.
+* `-ValidatorPath` checks a candidate before it can become the best result. `-ValidatorArgs` defaults to `{src} {dest}`, representing the prepared input and candidate. A failed check rejects the candidate. The original size remains the threshold for saving a result.
+* Both paths accept an executable (exit code zero means success) or a PowerShell script running in the worker process. Scripts receive positional arguments and must return exactly one Boolean. Use double quotes around literal arguments containing spaces. Throw an exception to stop processing the file with a diagnostic visible under `-VerboseOutput`.
+
 ## ⚠️ Important Notes
 
+* **ZIP filenames.** Keep the three ZIP helper scripts beside `ect_zip_opt.ps1`. Valid Unicode Path fields (`0x7075`) supply the UTF-8 name for both ZIP headers. Unmarked legacy names retain their original bytes. The script skips encrypted, split and ZIP64 archives, as well as invalid or conflicting Unicode paths. Validation compares entry order, raw names, UTF-8 flags, uncompressed sizes and stored CRCs without decompressing the files.
 * **PowerShell Version:** Legacy PowerShell 5.1 is no longer supported.
 * **Backup:** Always backup your images before choosing to overwrite original files, especially when using `not_safe` variants.
 * **Localization:** Scripts automatically detect system language (English/Russian) for console output.

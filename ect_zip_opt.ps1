@@ -15,6 +15,8 @@ $Tool = Join-Path $ScriptDir "ect\ect.exe"
 $ArgsTemplate = "-9 -zip --disable-png --disable-jpg -quiet {src}"
 
 & $CoreScript -InputPath $InputPath -OutputPath $OutputPath `
+              -PreProcessorPath (Join-Path $ScriptDir 'Preprocess-Zip.ps1') `
+              -ValidatorPath (Join-Path $ScriptDir 'Validate-Zip.ps1') `
               -ToolPath $Tool `
               -ArgumentSets @($ArgsTemplate) `
               -Extensions @("*.zip") `
